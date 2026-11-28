@@ -257,3 +257,40 @@ def test_without_key_everything_works_on_templates(tmp_path):
     sid, pid = _start(c)
     r = _step(c, sid, pid, "2x+3=14")
     assert r["hint"]["source"] == "template" and r["hint"]["text"]
+
+
+# ---------------- unknown errors always get a meaningful hint ----------------
+
+@pytest.mark.parametrize("refusal", [
+    "Не могу определить, в чём ошибка.", "Я не знаю, что здесь произошло.", "Затрудняюсь объяснить ошибку.",
+    "I cannot explain this step.", "I'm not sure what went wrong.",
+])
+def test_refusal_from_the_model_falls_back_to_template(refusal):
+    r = FakeProvider(json.dumps({"hint": refusal})).write_hint(req(task="unknown_error", error=None))
+    assert (r.text, r.source, r.fallback_reason) == (TEMPLATE, "template", "unhelpful")
+
+
+@pytest.mark.parametrize("provider", [
+    FakeProvider('{"hint": "Не могу определить, в чём ошибка."}'),   # refusal
+    FakeProvider(exc=RuntimeError("boom")),                          # API error
+    FakeProvider("not json"),                                        # broken answer
+    None,                                                            # no key: templates
+], ids=["refusal", "api_error", "invalid_json", "no_llm"])
+def test_unknown_error_always_gets_a_meaningful_hint_in_both_topics(tmp_path, provider):
+    c = _client(tmp_path, provider)
+    # linear: an arithmetic slip is not in the catalog -> UNKNOWN
+    sid, pid = _start(c, "unk_lin")
+    _step(c, sid, pid, "2x + 6 = 14")
+    r = _step(c, sid, pid, "2x = 7")
+    assert r["diagnosis"]["unknown"] and r["hint"]["text"].startswith("Проверь этот шаг ещё раз")
+    h2 = c.post(f"/api/sessions/{sid}/problems/{pid}/hint").json()
+    assert "2x + 6 = 14" in h2["text"] and "2x = 7" in h2["text"]          # level 2 shows both lines
+    # difference of squares: every error is UNKNOWN by design
+    sid2 = c.post("/api/sessions", json={"nickname": "unk_ds"}).json()["session_id"]
+    p2 = c.post(f"/api/sessions/{sid2}/problems", json={"topic": "diff_squares"}).json()["id"]
+    r = _step(c, sid2, p2, "(x - 9)(x + 9)")
+    assert r["diagnosis"]["unknown"] and r["hint"]["text"].startswith("Проверь этот шаг")
+    h2 = c.post(f"/api/sessions/{sid2}/problems/{p2}/hint").json()
+    assert "x² - 9" in h2["text"] and "(x - 9)(x + 9)" in h2["text"]
+    for text in (r["hint"]["text"], h2["text"]):
+        assert "не могу" not in text.lower() and "не знаю" not in text.lower()

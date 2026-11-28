@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import os
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
@@ -141,6 +142,20 @@ class LLMCallError(Exception):
         self.reason = reason
 
 
+# A model sometimes answers with a refusal or "I can't tell" instead of a hint. That is
+# useless (and confusing) for a student, so such texts are replaced by the template hint.
+_UNHELPFUL = re.compile(
+    r"не\s+(могу|знаю|понимаю|удаётся|удается|получается)|невозможно\s+(определить|понять|объяснить)|"
+    r"затрудняюсь|нет\s+информации|недостаточно\s+(данных|информации)|"
+    r"\b(i\s+(can'?t|cannot|can\s+not|don'?t\s+know|am\s+not\s+sure|'m\s+not\s+sure)|unable\s+to|not\s+sure\s+what|"
+    r"no\s+way\s+to\s+tell|insufficient\s+information)\b",
+    re.IGNORECASE)
+
+
+def unhelpful(text: str) -> bool:
+    return bool(_UNHELPFUL.search(text))
+
+
 class ProviderClient(LLMClient):
     """Real provider: subclasses implement _complete(system, user, schema_name, schema)
     and return the raw JSON text of the model's answer."""
@@ -172,6 +187,8 @@ class ProviderClient(LLMClient):
         data = {k: v.strip() for k, v in data.items()}
         if any(not v or len(v) > max_chars for v in data.values()):
             return None, "invalid_length"
+        if any(unhelpful(v) for v in data.values()):
+            return None, "unhelpful"   # "I don't know / can't explain": the template is better
         leaks = leak_check or (lambda text, ctx: leaks_answer(text, root, ctx))
         if any(leaks(v, context) for v in data.values()):
             return None, "guard"
