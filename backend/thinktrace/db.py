@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at REAL NOT NULL,
     finished_at REAL,
     token_hash TEXT,               -- sha256 of the deletion token; the token itself is not stored
-    topic TEXT,                    -- last chosen learning topic: linear | diff_squares
+    topic TEXT,                    -- last chosen learning topic: linear | diff_squares | exponents
     cohort TEXT,                   -- pilot cohort code (/?pilot=CODE), NULL outside the pilot
     consent_at REAL                -- pilot: when consent was given (nothing else is stored)
 );

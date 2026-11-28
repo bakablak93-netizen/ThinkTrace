@@ -40,6 +40,7 @@ MAX_HINT_CHARS = 400
 SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text(encoding="utf-8")
 EXPLAIN_PROMPT = (Path(__file__).parent / "prompts" / "explain.md").read_text(encoding="utf-8")
 DS_SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system_diff_squares.md").read_text(encoding="utf-8")
+EX_SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system_exponents.md").read_text(encoding="utf-8")
 MAX_FEEDBACK_CHARS = 300
 
 HINT_SCHEMA = {

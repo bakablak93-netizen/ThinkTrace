@@ -20,6 +20,7 @@ from ..expr import X, Neg, Node, Num, Prod, Sum, to_sympy, to_text
 from ..parser import ParseError, parse_expression
 
 Level = Literal["A", "B", "C"]
+PREFIX = "ds"   # i18n key prefix
 
 
 @dataclass(frozen=True)
@@ -151,3 +152,9 @@ def leaks_factor(text: str, original: Node, context: list[str]) -> bool:
             if same(f, t) and not any(same(s, t) for s in seen):
                 return True
     return False
+
+
+# common interface of expression topics (see tutor._EXPR)
+BANK = DS_BANK
+is_solved = is_factored
+leaks = leaks_factor
