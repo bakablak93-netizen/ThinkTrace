@@ -8,17 +8,20 @@ vi.mock("../../api", async (orig) => {
 });
 
 import { Solve } from "../Solve";
+import { Start } from "../Start";
 import { TopicChoice } from "../TopicChoice";
 
 describe("topic choice", () => {
-  it("offers linear equations and difference of squares, no quadratic equations", () => {
+  it("offers linear equations, difference of squares and exponents, no quadratic equations", () => {
     const onChoose = vi.fn();
     render(<TopicChoice lang="ru" onChoose={onChoose} />);
     const buttons = screen.getAllByRole("button");
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     expect(screen.queryByText(/Квадратн/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Разность квадратов/ }));
     expect(onChoose).toHaveBeenCalledWith("diff_squares");
+    fireEvent.click(screen.getByRole("button", { name: /Свойства степеней.*x³ · x⁴ = x⁷/ }));
+    expect(onChoose).toHaveBeenCalledWith("exponents");
   });
 });
 
@@ -39,5 +42,36 @@ describe("solve screen for difference of squares", () => {
       onProblem={() => {}} onTransfer={() => {}} onReport={() => {}} />);
     expect(screen.getByText(/Реши уравнение/)).toBeTruthy();
     expect(screen.getByRole("button", { name: /= равно/ })).toBeTruthy();
+  });
+});
+
+describe("topic exponents", () => {
+  const p: ProblemView = { id: "p", kind: "main", text: "x³·x^4", latex: "x^{3} \\cdot x^{4}", current: "x³·x^4",
+    solved: false, hints_enabled: true, steps: [], bank_id: "EX-A1", level: "A", topic: "exponents" };
+
+  it("start screen: first problem and three levels with their own descriptions", () => {
+    const onPick = vi.fn(), onLevel = vi.fn();
+    render(<Start lang="ru" topic="exponents" onPick={onPick} onLevel={onLevel} onFindError={() => {}} />);
+    expect(screen.getByText("Свойства степеней")).toBeTruthy();
+    expect(screen.getByText(/отрицательные показатели/)).toBeTruthy();
+    expect(screen.queryByText(/Найди ошибку/)).toBeNull();          // find-the-error is linear only
+    fireEvent.click(screen.getByRole("button", { name: "Первая задача" }));
+    expect(onPick).toHaveBeenCalledWith(true);
+    fireEvent.click(screen.getByRole("button", { name: "Уровень C" }));
+    expect(onLevel).toHaveBeenCalledWith("C");
+  });
+
+  it("solve screen: simplify wording, placeholder and a ^ key", () => {
+    render(<Solve lang="ru" sid="s" problem={p} onProblem={() => {}} onTransfer={() => {}} onReport={() => {}} />);
+    expect(screen.getByText(/Упрости выражение/)).toBeTruthy();
+    expect(screen.getByText("x³·x⁴")).toBeTruthy();                 // ^4 shown as a superscript
+    expect(screen.getByPlaceholderText(/x\^7 или 1\/x\^2/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /\^ степень/ })).toBeTruthy();
+  });
+
+  it("english texts exist for every new key", () => {
+    render(<Start lang="en" topic="exponents" onPick={() => {}} onLevel={() => {}} onFindError={() => {}} />);
+    expect(screen.getByText("Laws of exponents")).toBeTruthy();
+    expect(screen.getByText(/negative exponents/)).toBeTruthy();
   });
 });

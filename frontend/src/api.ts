@@ -2,7 +2,7 @@ import { t, type Lang } from "./i18n";
 
 export type Confidence = "low" | "medium" | "high";
 export type BankLevel = "A" | "B" | "C";
-export type Topic = "linear" | "diff_squares";
+export type Topic = "linear" | "diff_squares" | "exponents";
 export type StepStatus = "correct" | "solved" | "error";
 
 export interface StepView {

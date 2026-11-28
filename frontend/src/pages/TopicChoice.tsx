@@ -5,6 +5,7 @@ import { t, type Lang } from "../i18n";
 const TOPICS: { id: Topic; example: string }[] = [
   { id: "linear", example: "2(x + 3) = 14" },
   { id: "diff_squares", example: "9x² − 16 = (3x − 4)(3x + 4)" },
+  { id: "exponents", example: "x³ · x⁴ = x⁷" },
 ];
 
 /** Topic choice before solving. Same design system: surfaces without borders, tokens. */

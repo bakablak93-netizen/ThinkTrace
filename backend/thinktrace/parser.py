@@ -136,8 +136,15 @@ class _Parser:
         """atom (^ n | ² | ³)*: only reached when the input has power tokens."""
         from .expr import Pow
         node = self.atom()
+        chained = False
         while self.peek()[0] == "POW":
             _, sym = self.take()
+            if getattr(self, "int_powers", False):
+                if chained:   # x^2^3: x^(2^3) or (x^2)^3? ask for brackets
+                    raise ParseError("chained_power")
+                chained = True
+                node = Pow(node, self._int_exponent() if sym == "^" else _POWER_CHARS[sym])
+                continue
             if sym == "^":
                 kind, val = self.take()
                 if kind != "NUM" or "." in val or not 1 <= int(val) <= 9:
@@ -147,6 +154,22 @@ class _Parser:
                 exp = _POWER_CHARS[sym]
             node = Pow(node, exp)
         return node
+
+    def _int_exponent(self) -> int:
+        """Topic "exponents" only: ^n, ^-n, ^(n), ^(-n) with an integer |n| <= MAX_EXPONENT."""
+        paren = self.peek() == ("LP", "(")
+        if paren:
+            self.take()
+        sign = 1
+        if self.peek() == ("OP", "-"):
+            self.take()
+            sign = -1
+        kind, val = self.take()
+        if kind != "NUM" or "." in val or int(val) > MAX_EXPONENT:
+            raise ParseError("bad_exponent", max=MAX_EXPONENT)
+        if paren and self.take()[0] != "RP":
+            raise ParseError("bad_exponent", max=MAX_EXPONENT)
+        return sign * int(val)
 
     def atom(self) -> Node:
         kind, val = self.take()
@@ -166,24 +189,28 @@ class _Parser:
         raise ParseError("unexpected", char=val)
 
 
-def _check_divisions(node: Node) -> None:
-    """Denominators must be non-zero constants."""
+def _check_divisions(node: Node, allow_x: bool = False) -> None:
+    """Denominators must be non-zero constants (allow_x: topic "exponents", x may be in a
+    denominator, which must still not be identically zero)."""
+    from .expr import Pow
     if isinstance(node, Div):
-        den = to_sympy(node.den)
-        if den.has(X):
+        den = sympy.cancel(to_sympy(node.den))
+        if den.has(X) and not allow_x:
             raise ParseError("not_linear")
         if den == 0:
             raise ParseError("div_zero")
-        _check_divisions(node.num)
-        _check_divisions(node.den)
+        _check_divisions(node.num, allow_x)
+        _check_divisions(node.den, allow_x)
     elif isinstance(node, Neg):
-        _check_divisions(node.arg)
+        _check_divisions(node.arg, allow_x)
     elif isinstance(node, Sum):
         for _, n in node.items:
-            _check_divisions(n)
+            _check_divisions(n, allow_x)
     elif isinstance(node, Prod):
         for f in node.factors:
-            _check_divisions(f)
+            _check_divisions(f, allow_x)
+    elif isinstance(node, Pow):
+        _check_divisions(node.base, allow_x)
 
 
 def parse_side(text: str) -> Node:
@@ -251,4 +278,55 @@ def parse_expression(text: str) -> Node:
     e = sympy.expand(to_sympy(node))
     if not e.is_polynomial(X) or sympy.degree(e, X) > MAX_EXPR_DEGREE:
         raise ParseError("not_poly2")
+    return node
+
+
+# ---------------- topic "exponents": monomial expressions with integer powers ----------------
+
+MAX_EXPONENT = 20
+MAX_POWER_CHAIN = 400   # product of |exponents| along nested powers: keeps SymPy work small
+
+
+def _power_chain(node: Node) -> int:
+    from .expr import Pow
+    if isinstance(node, Pow):
+        return max(1, abs(node.exp)) * _power_chain(node.base)
+    kids: list[Node] = []
+    if isinstance(node, Neg):
+        kids = [node.arg]
+    elif isinstance(node, Sum):
+        kids = [n for _, n in node.items]
+    elif isinstance(node, Prod):
+        kids = list(node.factors)
+    elif isinstance(node, Div):
+        kids = [node.num, node.den]
+    return max([_power_chain(k) for k in kids], default=1)
+
+
+def parse_power_expression(text: str) -> Node:
+    """An expression in x with integer powers (also 0 and negative: x^0, x^-2, x^(-2)) and
+    x allowed in denominators, no "=". Used only by the topic "exponents"."""
+    s = normalize(text or "")
+    if not s:
+        raise ParseError("empty_pow")
+    if len(s) > MAX_LEN:
+        raise ParseError("too_long", max=MAX_LEN)
+    if "=" in s:
+        raise ParseError("expr_has_equals")
+    allowed = _ALLOWED | set(_POWER_CHARS)
+    bad = next((ch for ch in s if ch not in allowed), None)
+    if bad is not None:
+        raise ParseError("bad_char_expr", char=bad)
+    p = _Parser(_tokenize(s, powers=True))
+    p.powers = True
+    p.int_powers = True
+    node = p.expr()
+    if p.peek()[0] != "EOF":
+        kind, val = p.peek()
+        raise ParseError("unbalanced" if kind == "RP" else "unexpected", char=val)
+    if _power_chain(node) > MAX_POWER_CHAIN:
+        raise ParseError("bad_exponent", max=MAX_EXPONENT)
+    _check_divisions(node, allow_x=True)
+    if sympy.cancel(to_sympy(node)) is sympy.zoo or sympy.cancel(to_sympy(node)).has(sympy.zoo, sympy.nan):
+        raise ParseError("div_zero")
     return node
