@@ -49,11 +49,20 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", "", out)
 
 
-def _tokenize(s: str) -> list[tuple[str, str]]:
+_POWER_CHARS = {"^": None, "²": 2, "³": 3}
+
+
+def _tokenize(s: str, powers: bool = False) -> list[tuple[str, str]]:
+    """powers=True only for the "difference of squares" topic: also ^n, ², ³.
+    The linear-equation path never sets it, so its tokens and errors are unchanged."""
     tokens = []
     i = 0
     while i < len(s):
         ch = s[i]
+        if powers and ch in _POWER_CHARS:
+            tokens.append(("POW", ch))
+            i += 1
+            continue
         if ch.isdigit() or ch == ".":
             m = re.match(r"\d+(\.\d+)?|\.\d+", s[i:])
             if not m:
@@ -76,6 +85,7 @@ class _Parser:
     def __init__(self, tokens):
         self.t = tokens
         self.i = 0
+        self.powers = any(k == "POW" for k, _ in tokens)
 
     def peek(self):
         return self.t[self.i] if self.i < len(self.t) else ("EOF", "")
@@ -120,7 +130,23 @@ class _Parser:
         if self.peek() == ("OP", "+"):
             self.take()
             return self.unary()
-        return self.atom()
+        return self.power() if self.powers else self.atom()
+
+    def power(self) -> Node:
+        """atom (^ n | ² | ³)*: only reached when the input has power tokens."""
+        from .expr import Pow
+        node = self.atom()
+        while self.peek()[0] == "POW":
+            _, sym = self.take()
+            if sym == "^":
+                kind, val = self.take()
+                if kind != "NUM" or "." in val or not 1 <= int(val) <= 9:
+                    raise ParseError("bad_power")
+                exp = int(val)
+            else:
+                exp = _POWER_CHARS[sym]
+            node = Pow(node, exp)
+        return node
 
     def atom(self) -> Node:
         kind, val = self.take()
@@ -193,3 +219,36 @@ def parse_equation(text: str) -> Equation:
         if not e.is_polynomial(X) or sympy.degree(e, X) > 1:
             raise ParseError("not_linear")
     return eq
+
+
+# ---------------- topic "difference of squares": expressions, not equations ----------------
+
+MAX_EXPR_DEGREE = 2
+
+
+def parse_expression(text: str) -> Node:
+    """An algebraic expression in x with powers (x², x^2, (3x)²), no "=".
+    Used only by the "difference of squares" topic."""
+    s = normalize(text or "")
+    if not s:
+        raise ParseError("empty_expr")
+    if len(s) > MAX_LEN:
+        raise ParseError("too_long", max=MAX_LEN)
+    if "=" in s:
+        raise ParseError("expr_has_equals")
+    allowed = _ALLOWED | set(_POWER_CHARS)
+    bad = next((ch for ch in s if ch not in allowed), None)
+    if bad is not None:
+        raise ParseError("bad_char_expr", char=bad)
+    tokens = _tokenize(s, powers=True)
+    p = _Parser(tokens)
+    p.powers = True
+    node = p.expr()
+    if p.peek()[0] != "EOF":
+        kind, val = p.peek()
+        raise ParseError("unbalanced" if kind == "RP" else "unexpected", char=val)
+    _check_divisions(node)
+    e = sympy.expand(to_sympy(node))
+    if not e.is_polynomial(X) or sympy.degree(e, X) > MAX_EXPR_DEGREE:
+        raise ParseError("not_poly2")
+    return node

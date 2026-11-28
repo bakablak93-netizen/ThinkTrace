@@ -71,6 +71,23 @@ MESSAGES: dict[str, dict[str, str]] = {
     "stuck.simplify.2": {"ru": "Вычисли значение числовой части.", "en": "Compute the numeric part."},
     "stuck.simplify.3": {"ru": "Ответ записывают в виде x = число, без невычисленных действий.", "en": "The answer is written as x = number, with nothing left to compute."},
 
+    # ---- topic "difference of squares" ----
+    "parse.empty_expr": {"ru": "Введи шаг, например (x − 3)(x + 3).", "en": "Enter a step, e.g. (x − 3)(x + 3)."},
+    "parse.expr_has_equals": {"ru": "Здесь нужно выражение без знака «=».", "en": "An expression without “=” is expected here."},
+    "parse.bad_char_expr": {"ru": "Недопустимый символ «{char}». Можно: цифры, x, + - * / ( ), степень ² или ^.", "en": "Character “{char}” is not allowed. Use digits, x, + - * / ( ), power ² or ^."},
+    "parse.not_poly2": {"ru": "Поддерживаются выражения с x не выше второй степени.", "en": "Only expressions with x up to the second power are supported."},
+    "parse.bad_power": {"ru": "После ^ должна быть степень от 1 до 9.", "en": "^ must be followed by a power from 1 to 9."},
+    "ds.err.1": {"ru": "Проверь этот шаг: если раскрыть скобки, получится ли снова предыдущая строка?", "en": "Check this step: if you multiply the brackets out, do you get the previous line again?"},
+    "ds.err.2": {"ru": "Ошибка появилась при переходе «{prev}» → «{step}». Предыдущая строка была верной.", "en": "The error appeared going from “{prev}” to “{step}”. The previous line was correct."},
+    "ds.rule": {"ru": "Правило: a² − b² = (a − b)(a + b). Сначала запиши каждое слагаемое как квадрат, а если у слагаемых есть общий множитель, вынеси его за скобки.", "en": "Rule: a² − b² = (a − b)(a + b). First write each term as a square; if the terms have a common factor, take it out of the brackets first."},
+    "ds.level4": {"ru": "Разберём подробно. {rule} Верный следующий шаг: «{prev}» → «{correct}». Проверь его, раскрыв скобки.", "en": "Let's go through it. {rule} A correct next step: “{prev}” → “{correct}”. Check it by multiplying out."},
+    "ds.stuck.common.1": {"ru": "Есть ли у обоих слагаемых общий множитель?", "en": "Do both terms have a common factor?"},
+    "ds.stuck.common.2": {"ru": "Вынеси общий числовой множитель за скобки.", "en": "Take the common numeric factor out of the brackets."},
+    "ds.stuck.common.3": {"ru": "Правило: ka − kb = k(a − b). После этого в скобках может остаться разность квадратов.", "en": "Rule: ka − kb = k(a − b). After that a difference of squares may remain in the brackets."},
+    "ds.stuck.factor.1": {"ru": "Квадратом какого выражения является каждое слагаемое?", "en": "Each term is the square of what?"},
+    "ds.stuck.factor.2": {"ru": "Запиши выражение в виде a² − b² и примени формулу разности квадратов.", "en": "Write the expression as a² − b² and apply the difference of squares formula."},
+    "ds.stuck.factor.3": {"ru": "Правило: a² − b² = (a − b)(a + b).", "en": "Rule: a² − b² = (a − b)(a + b)."},
+
     # ---- report ----
     "report.note": {
         "ru": "Диагноз системы вероятностный: он основан на сравнении шагов с типичными ошибками и может ошибаться. Одна ошибка ничего не говорит о способностях человека.",

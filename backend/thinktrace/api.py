@@ -14,7 +14,7 @@ Stage 1 endpoints (all under /api):
   POST /sessions/{sid}/disagree                   "I disagree with the assessment"
   POST /sessions/{sid}/finish                     finish session
   GET  /sessions/{sid}/report                     report
-  POST /parse                                     live preview {text} -> latex / error
+  POST /parse?topic=linear|diff_squares                                     live preview {text} -> latex / error
   DELETE /sessions/{sid}                          delete my data (header X-Session-Token)
   GET  /health                                    liveness check (outside /api)
 Stage 2: modes independent / exam, teacher view.
@@ -41,9 +41,9 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import db, tutor
-from .expr import eq_latex, eq_text
+from .expr import eq_latex, eq_text, to_latex, to_text
 from .i18n import tr
-from .parser import ParseError, parse_equation
+from .parser import ParseError, parse_equation, parse_expression
 from .llm import LLMClient, get_client
 from .ratelimit import RateLimiter
 from .report import build_report
@@ -61,6 +61,7 @@ class ProblemIn(BaseModel):
     demo: bool = False
     level: Literal["A", "B", "C"] | None = None   # problem bank level
     after: str | None = Field(default=None, max_length=8)   # bank id of the previous problem
+    topic: Literal["linear", "diff_squares"] = "linear"     # learning topic
 
 
 class StepIn(BaseModel):
@@ -129,8 +130,11 @@ def create_app(db_path: str | None = None, static_dir: str | None = None,
         return JSONResponse({"error": exc.code}, status_code=exc.status)
 
     @app.post("/api/parse")
-    def parse(body: ParseIn, lang: Lang = "ru"):
+    def parse(body: ParseIn, lang: Lang = "ru", topic: Literal["linear", "diff_squares"] = "linear"):
         try:
+            if topic == "diff_squares":   # expressions with powers, no "="
+                node = parse_expression(body.text)
+                return {"ok": True, "text": to_text(node), "latex": to_latex(node)}
             eq = parse_equation(body.text)
         except ParseError as err:
             return {"ok": False, "code": err.code, "message": tr(f"parse.{err.code}", lang, **err.params)}
@@ -142,7 +146,7 @@ def create_app(db_path: str | None = None, static_dir: str | None = None,
 
     @app.post("/api/sessions/{sid}/problems")
     def new_problem(sid: str, body: ProblemIn, conn=Depends(get_conn)):
-        return tutor.new_problem(conn, sid, demo=body.demo, level=body.level, after=body.after)
+        return tutor.new_problem(conn, sid, demo=body.demo, level=body.level, after=body.after, topic=body.topic)
 
     @app.get("/api/sessions/{sid}/problems/{pid}")
     def get_problem(sid: str, pid: str, conn=Depends(get_conn)):

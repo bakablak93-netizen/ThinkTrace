@@ -27,7 +27,7 @@ import os
 from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
 from .hints import leaks_answer
 
@@ -38,6 +38,7 @@ MAX_OUTPUT_TOKENS = 300
 MAX_HINT_CHARS = 400
 SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system.md").read_text(encoding="utf-8")
 EXPLAIN_PROMPT = (Path(__file__).parent / "prompts" / "explain.md").read_text(encoding="utf-8")
+DS_SYSTEM_PROMPT = (Path(__file__).parent / "prompts" / "system_diff_squares.md").read_text(encoding="utf-8")
 MAX_FEEDBACK_CHARS = 300
 
 HINT_SCHEMA = {
@@ -66,10 +67,12 @@ class HintRequest:
     template_hint: str
     error: dict | None = None          # {"id", "name", "description"} from the catalog
     root: object = field(default=None, compare=False)  # for the guard only, never sent
+    # other topics (not linear): own answer guard and own system prompt; never sent
+    leak_check: Callable[[str, list[str]], bool] | None = field(default=None, compare=False)
+    system_prompt: str | None = field(default=None, compare=False)
 
     def payload(self) -> dict:
-        d = asdict(self)
-        d.pop("root")
+        d = {k: v for k, v in asdict(self).items() if k not in ("root", "leak_check", "system_prompt")}
         if d["error"] is None:
             d.pop("error")
         return d
@@ -148,7 +151,8 @@ class ProviderClient(LLMClient):
     def _complete(self, system: str, user: str, schema_name: str, schema: dict) -> str: ...
 
     def _call_json(self, system: str, payload: dict, schema_name: str, schema: dict,
-                   max_chars: int, root, context: list[str]) -> tuple[dict | None, str | None]:
+                   max_chars: int, root, context: list[str],
+                   leak_check: Callable[[str, list[str]], bool] | None = None) -> tuple[dict | None, str | None]:
         """One model call -> (validated dict of strings, None) or (None, fallback reason).
         Checks: JSON, exact keys from the schema, string values, length, guard."""
         try:
@@ -168,14 +172,15 @@ class ProviderClient(LLMClient):
         data = {k: v.strip() for k, v in data.items()}
         if any(not v or len(v) > max_chars for v in data.values()):
             return None, "invalid_length"
-        if any(leaks_answer(v, root, context) for v in data.values()):
+        leaks = leak_check or (lambda text, ctx: leaks_answer(text, root, ctx))
+        if any(leaks(v, context) for v in data.values()):
             return None, "guard"
         return data, None
 
     def write_hint(self, req: HintRequest) -> HintResult:
         context = [req.problem, req.previous_step, req.student_step, *req.accepted_steps]
-        data, reason = self._call_json(SYSTEM_PROMPT, req.payload(), "hint", HINT_SCHEMA,
-                                       MAX_HINT_CHARS, req.root, context)
+        data, reason = self._call_json(req.system_prompt or SYSTEM_PROMPT, req.payload(), "hint", HINT_SCHEMA,
+                                       MAX_HINT_CHARS, req.root, context, req.leak_check)
         if data is None:
             log.info("LLM fallback to template: %s", reason)
             return HintResult(req.template_hint, "template", reason)

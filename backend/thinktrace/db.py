@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS sessions (
     lang TEXT NOT NULL,
     created_at REAL NOT NULL,
     finished_at REAL,
-    token_hash TEXT                -- sha256 of the deletion token; the token itself is not stored
+    token_hash TEXT,               -- sha256 of the deletion token; the token itself is not stored
+    topic TEXT                     -- last chosen learning topic: linear | diff_squares
 );
 CREATE TABLE IF NOT EXISTS problems (
     id TEXT PRIMARY KEY,
@@ -59,6 +60,8 @@ def init(path: str) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
         if "token_hash" not in cols:  # databases created before the delete feature
             conn.execute("ALTER TABLE sessions ADD COLUMN token_hash TEXT")
+        if "topic" not in cols:       # databases created before the topic choice
+            conn.execute("ALTER TABLE sessions ADD COLUMN topic TEXT")
         pcols = {r["name"] for r in conn.execute("PRAGMA table_info(problems)")}
         if "data" not in pcols:       # databases created before "find the error"
             conn.execute("ALTER TABLE problems ADD COLUMN data TEXT")

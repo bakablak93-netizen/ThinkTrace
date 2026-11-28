@@ -30,13 +30,15 @@ from dataclasses import dataclass, field
 from .bugs.catalog import CATALOG
 from .diagnose import Diagnosis, diagnose
 from .events import list_events, log_event
-from .expr import Equation, eq_latex, eq_text
+from .expr import Equation, eq_latex, eq_text, to_latex, to_text
 from .find_error import generate as generate_find_error
 from .hints import Hint, error_hint, next_level, stuck_hint
-from .llm import FeedbackRequest, HintRequest, HintResult, LLMClient, TemplateClient
+from .llm import DS_SYSTEM_PROMPT, FeedbackRequest, HintRequest, HintResult, LLMClient, TemplateClient
 from .i18n import LANGS, pick, tr
 from .parser import ParseError, parse_equation
 from .bank import BANK, LEVELS
+from .topics import DIFF_SQUARES, LINEAR, TOPICS, topic_of_form
+from .topics import diff_squares as ds
 from .problems import BANK_PREFIX, Problem, bank_problem, bank_twin, demo_problem, main_problem, transfer_problem
 from .verifier import equivalent, is_solved, unique_root
 
@@ -134,10 +136,20 @@ def _get_problem(conn, sid: str, pid: str) -> sqlite3.Row:
 
 
 def new_problem(conn, sid: str, demo: bool = False, seed: int | None = None,
-                level: str | None = None, after: str | None = None) -> dict:
+                level: str | None = None, after: str | None = None, topic: str = LINEAR) -> dict:
     """demo -> the default problem; level A/B/C -> next bank problem of that level after
-    bank id `after` (cyclic); otherwise a generated problem."""
+    bank id `after` (cyclic); otherwise a generated problem. topic "diff_squares" -> a
+    problem from its own small bank (default DS-A1). The chosen topic is kept in the session."""
     get_session(conn, sid)
+    if topic not in TOPICS:
+        raise TutorError("bad_topic")
+    conn.execute("UPDATE sessions SET topic = ? WHERE id = ?", (topic, sid))
+    if topic == DIFF_SQUARES:
+        if (level is not None and level not in LEVELS) or (after is not None and after not in ds.DS_BANK):
+            raise TutorError("bad_level")
+        dp = ds.next_problem(level, after) if (level or after) else ds.DS_BANK[ds.DEFAULT_ID]  # type: ignore[arg-type]
+        pid = _insert_problem(conn, sid, Problem(dp.text, BANK_PREFIX + dp.id, 0), "main", None)
+        return problem_view(conn, sid, pid)
     if level is not None:
         if level not in LEVELS or (after is not None and after not in BANK):
             raise TutorError("bad_level")
@@ -178,7 +190,11 @@ def new_transfer(conn, sid: str, seed: int | None = None) -> dict:
         bug_id = next(b for b in reversed(bugs) if counts[b] == top)
     original = Problem(solved["text"], solved["form"], solved["root"])
     # a bank problem has a twin with the same structure: that is the final problem
-    p = bank_twin(original.bank_id) if original.bank_id else transfer_problem(bug_id, original, random.Random(seed))
+    if original.bank_id in ds.DS_BANK:
+        twin = ds.DS_BANK[ds.DS_BANK[original.bank_id].twin_id]
+        p = Problem(twin.text, BANK_PREFIX + twin.id, 0)
+    else:
+        p = bank_twin(original.bank_id) if original.bank_id else transfer_problem(bug_id, original, random.Random(seed))
     pid = _insert_problem(conn, sid, p, "transfer", bug_id)
     return problem_view(conn, sid, pid)
 
@@ -208,16 +224,33 @@ class State:
         return errs[-1] if errs else None
 
 
+def _topic(prob) -> str:
+    return topic_of_form(prob["form"])
+
+
+def _parser(topic: str):
+    return ds.parse if topic == DIFF_SQUARES else parse_equation
+
+
+def _text(topic: str, node) -> str:
+    return to_text(node) if topic == DIFF_SQUARES else eq_text(node)
+
+
+def _latex(topic: str, node) -> str:
+    return to_latex(node) if topic == DIFF_SQUARES else eq_latex(node)
+
+
 def load_state(conn, sid: str, pid: str) -> State:
     prob = _get_problem(conn, sid, pid)
-    original = parse_equation(prob["text"])
+    parse = _parser(_topic(prob))
+    original = parse(prob["text"])
     st = State(prob, original, original)
     for e in list_events(conn, sid, pid):
         if e["type"] == "step_checked":
             st.all_steps.append(e)
             if e["payload"]["status"] in ("correct", "solved"):
                 st.accepted.append(e)
-                st.current = parse_equation(e["payload"]["text"])
+                st.current = parse(e["payload"]["text"])
                 st.episode = []
                 continue
         if e["type"] in ("step_checked", "hint_shown"):
@@ -228,18 +261,21 @@ def load_state(conn, sid: str, pid: str) -> State:
 def problem_view(conn, sid: str, pid: str) -> dict:
     st = load_state(conn, sid, pid)
     p = st.problem
+    topic = _topic(p)
+    parse = _parser(topic)
     steps = []
     for e in st.all_steps:
-        eq = parse_equation(e["payload"]["text"])
-        steps.append({"event_id": e["id"], "text": eq_text(eq), "latex": eq_latex(eq),
+        node = parse(e["payload"]["text"])
+        steps.append({"event_id": e["id"], "text": _text(topic, node), "latex": _latex(topic, node),
                       "status": e["payload"]["status"]})
     bank_id = p["form"][len(BANK_PREFIX):] if p["form"].startswith(BANK_PREFIX) else None
+    level = BANK[bank_id].level if bank_id in BANK else ds.DS_BANK[bank_id].level if bank_id in ds.DS_BANK else None
     return {
-        "id": p["id"], "kind": p["kind"], "text": eq_text(st.original), "latex": eq_latex(st.original),
-        "current": eq_text(st.current), "solved": st.solved, "hints_enabled": p["kind"] == "main",
+        "id": p["id"], "kind": p["kind"], "text": _text(topic, st.original), "latex": _latex(topic, st.original),
+        "current": _text(topic, st.current), "solved": st.solved, "hints_enabled": p["kind"] == "main",
         "steps": steps,
-        # added data: bank problem id and level (None for generated problems)
-        "bank_id": bank_id, "level": BANK[bank_id].level if bank_id in BANK else None,
+        # added data: bank problem id and level (None for generated problems), topic
+        "bank_id": bank_id, "level": level, "topic": topic,
     }
 
 
@@ -268,6 +304,8 @@ def submit_step(conn, sid: str, pid: str, text: str, self_confidence: str, lang:
         raise TutorError("wrong_mode", 409)
     if st.solved:
         raise TutorError("already_solved", 409)
+    if _topic(st.problem) == DIFF_SQUARES:
+        return _ds_submit(conn, sess, st, sid, pid, text, self_confidence, lang, llm)
     try:
         step = parse_equation(text)
     except ParseError as err:
@@ -314,6 +352,94 @@ def submit_step(conn, sid: str, pid: str, text: str, self_confidence: str, lang:
     return resp
 
 
+# ---------------- topic "difference of squares" ----------------
+# No bug catalog by design: every wrong step is UNKNOWN; levels 1-3 may be worded by the
+# LLM (guarded against naming a factor of the answer), level 4 and "what next" hints are
+# templates with the correct next line.
+
+_DS_UNKNOWN = ["UNKNOWN"]
+
+
+def _ds_submit(conn, sess, st: State, sid: str, pid: str, text: str, conf: str, lang: str,
+               llm: LLMClient | None) -> dict:
+    try:
+        step = ds.parse(text)
+    except ParseError as err:
+        log_event(conn, sid, "parse_error", {"text": text, "code": err.code}, problem_id=pid)
+        return {"status": "parse_error", "code": err.code, "message": tr(f"parse.{err.code}", lang, **err.params)}
+    base = {"text": to_text(step), "self_confidence": conf}
+    if ds.identical(st.current, step):
+        solved = ds.is_factored(step, st.original)
+        status = "solved" if solved else "correct"
+        eid = log_event(conn, sid, "step_checked",
+                        {**base, "status": status, "corrected": st.wrong_attempts > 0,
+                         "matches": [], "pattern": None, "unknown": False}, problem_id=pid)
+        if solved:
+            conn.execute("UPDATE problems SET solved_at = ? WHERE id = ?", (time.time(), pid))
+            conn.commit()
+        return {"status": status, "event_id": eid, "problem": problem_view(conn, sid, pid), "explain": False}
+    eid = log_event(conn, sid, "step_checked", {**base, "status": "error", "corrected": False,
+                                                "matches": [], "pattern": None, "unknown": True}, problem_id=pid)
+    resp: dict = {"status": "error", "event_id": eid}
+    if st.problem["kind"] == "main":
+        resp["diagnosis"] = {"unknown": True, "ambiguous": False, "pattern": None, "candidates": []}
+        if sess["mode"] == "smart_tutor":
+            level = min(next_level(_levels(st.episode, "error", _DS_UNKNOWN), st.wrong_attempts + 1), AUTO_MAX_LEVEL)
+            h = _ds_error_hint(level, st, to_text(step), lang)
+            res = _ds_phrase(llm, st, h, to_text(step), lang)
+            log_event(conn, sid, "hint_shown",
+                      {"level": h.level, "kind": "error", "bug_ids": _DS_UNKNOWN, "auto": True,
+                       "source": res.source, "fallback_reason": res.fallback_reason}, problem_id=pid)
+            resp["hint"] = {"level": h.level, "text": res.text, "source": res.source}
+    resp["problem"] = problem_view(conn, sid, pid)
+    return resp
+
+
+def _ds_error_hint(level: int, st: State, step_text: str, lang: str) -> Hint:
+    prev = to_text(st.current)
+    if level == 1:
+        text = tr("ds.err.1", lang)
+    elif level == 2:
+        text = tr("ds.err.2", lang, prev=prev, step=step_text)
+    elif level == 3:
+        text = tr("ds.rule", lang)
+    else:
+        _, nxt = ds.next_move(st.current, st.original)
+        text = tr("ds.level4", lang, rule=tr("ds.rule", lang), prev=prev, correct=nxt)
+    return Hint(level, text, "error")
+
+
+def _ds_phrase(llm: LLMClient | None, st: State, h: Hint, step_text: str, lang: str) -> HintResult:
+    if h.level > 3:
+        return HintResult(h.text, "template", "not_applicable")
+    req = HintRequest(
+        task="unknown_error", language=lang, level=h.level, problem=to_text(st.original),
+        accepted_steps=[e["payload"]["text"] for e in st.accepted], previous_step=to_text(st.current),
+        student_step=step_text, template_hint=h.text, error=None,
+        leak_check=lambda text, context: ds.leaks_factor(text, st.original, context),
+        system_prompt=DS_SYSTEM_PROMPT,
+    )
+    return (llm or TemplateClient()).write_hint(req)
+
+
+def _ds_request_hint(conn, st: State, sid: str, pid: str, lang: str, llm: LLMClient | None) -> dict:
+    err = st.last_error
+    if err is None:
+        level = next_level(_levels(st.episode, "stuck"), 0)
+        kind, _ = ds.next_move(st.current, st.original)
+        h = Hint(level, tr(f"ds.stuck.{kind}.{min(level, 3)}", lang), "stuck")
+        res, bug_ids = HintResult(h.text, "template", "not_applicable"), []
+    else:
+        step_text = to_text(ds.parse(err["payload"]["text"]))
+        level = next_level(_levels(st.episode, "error", _DS_UNKNOWN), st.wrong_attempts)
+        h = _ds_error_hint(level, st, step_text, lang)
+        res, bug_ids = _ds_phrase(llm, st, h, step_text, lang), _DS_UNKNOWN
+    log_event(conn, sid, "hint_shown",
+              {"level": h.level, "kind": h.kind, "bug_ids": bug_ids, "auto": False,
+               "source": res.source, "fallback_reason": res.fallback_reason}, problem_id=pid)
+    return {"level": h.level, "text": res.text, "kind": h.kind, "source": res.source}
+
+
 # ---------------- hints ----------------
 
 def _levels(episode: list[dict], kind: str, bug_ids: list[str] | None = None) -> list[int]:
@@ -356,6 +482,8 @@ def request_hint(conn, sid: str, pid: str, lang: str = "ru", llm: LLMClient | No
         raise TutorError("hints_disabled", 403)
     if st.solved:
         raise TutorError("already_solved", 409)
+    if _topic(st.problem) == DIFF_SQUARES:
+        return _ds_request_hint(conn, st, sid, pid, lang, llm)
 
     err = st.last_error
     if err is None:
@@ -473,8 +601,8 @@ def explain(conn, sid: str, pid: str, step_event_id: int, text: str, lang: str =
     stored (it may contain personal data), only its length and the feedback source."""
     get_session(conn, sid)
     st = load_state(conn, sid, pid)
-    if st.problem["kind"] != "main":
-        raise TutorError("explain_disabled", 403)
+    if st.problem["kind"] != "main" or _topic(st.problem) != LINEAR:
+        raise TutorError("explain_disabled", 403)   # relies on the linear bug catalog
     text = (text or "").strip()
     if not text or len(text) > MAX_EXPLANATION:
         raise TutorError("bad_explanation")
