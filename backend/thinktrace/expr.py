@@ -184,13 +184,15 @@ def to_text(node: Node) -> str:
                 t = f"({t})"
             if parts and isinstance(f, Num):
                 parts.append("*")
+            elif parts and isinstance(node.factors[i - 1], Pow) and isinstance(f, (Var, Pow)):
+                parts.append("·")   # x³·x^4 rather than x³x^4 (exponents topic)
             parts.append(t)
         return "".join(parts)
     if isinstance(node, Div):
         a, b = to_text(node.num), to_text(node.den)
         if isinstance(node.num, (Sum, Neg)):
             a = f"({a})"
-        if not isinstance(node.den, (Num, Var)):
+        if not isinstance(node.den, (Num, Var, Pow)):
             b = f"({b})"
         return f"{a}/{b}"
     if isinstance(node, Pow):
