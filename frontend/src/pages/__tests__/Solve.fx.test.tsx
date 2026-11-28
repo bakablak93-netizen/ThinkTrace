@@ -100,3 +100,19 @@ describe("problem bank: next problem", () => {
     expect(screen.queryByRole("button", { name: "Следующая задача" })).toBeNull();
   });
 });
+
+describe("unknown errors: meaningful text instead of 'type not recognised'", () => {
+  beforeEach(() => { step.mockReset(); });
+  it("shows the previous and the entered line", async () => {
+    render(<Harness />);
+    step.mockResolvedValueOnce({ status: "correct", event_id: 1, problem: problem([s(1, "2x + 6 = 14", "correct")]) });
+    await submit("2x+6=14");
+    step.mockResolvedValueOnce({ status: "error", event_id: 2,
+      diagnosis: { unknown: true, ambiguous: false, pattern: "first", candidates: [] },
+      hint: { level: 1, text: "Проверь этот шаг ещё раз", source: "template" },
+      problem: problem([s(1, "2x + 6 = 14", "correct"), s(2, "2x = 7", "error")]) });
+    await submit("2x=7");
+    expect(screen.getByText("Этот шаг не следует из предыдущего: «2x + 6 = 14» → «2x = 7». Проверь его ещё раз.")).toBeTruthy();
+    expect(screen.queryByText(/не распознан/)).toBeNull();
+  });
+});

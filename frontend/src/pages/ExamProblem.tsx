@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { api, errorMessage, type Confidence, type ProblemView } from "../api";
 import { Formula } from "../components/Formula";
-import { SymbolPad } from "../components/SymbolPad";
+import { SymbolPad, useKeypad } from "../components/SymbolPad";
 import { useFocusOnMount } from "../components/a11y";
 import { useFx } from "../fx/FxProvider";
 import { t, type Lang } from "../i18n";
@@ -20,6 +20,8 @@ export function ExamProblem({ lang, sid, problem, index, total, onProblem, onDon
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const keypad = useKeypad();
   const heading = useFocusOnMount<HTMLHeadingElement>(problem.id);
   const phaseKey = problem.phase === "post" ? "exam.post" : "exam.pre";
 
@@ -87,16 +89,17 @@ export function ExamProblem({ lang, sid, problem, index, total, onProblem, onDon
           ))}
           <li className="step">
             <span className="node next" aria-hidden="true" />
-            <form onSubmit={record} noValidate>
+            <form onSubmit={record} noValidate ref={formRef}>
               <div className="ask">{t(lang, "solve.ask_next", { n: problem.steps.length + 1 })}</div>
               <label htmlFor="exam-step" className="sub">{t(lang, "solve.sub_next")}</label>
               <div className="row">
                 <input id="exam-step" ref={inputRef} className="field" type="text" value={text} maxLength={80}
                   onChange={(e) => onInput(e.target.value)} placeholder={t(lang, "solve.placeholder")}
-                  autoComplete="off" spellCheck={false} aria-describedby="exam-msg" />
+                  autoComplete="off" inputMode={keypad.inputMode} spellCheck={false} aria-describedby="exam-msg" />
                 <button className="btn" type="submit" disabled={busy}>{t(lang, "exam.record")}</button>
               </div>
-              <SymbolPad lang={lang} inputRef={inputRef} value={text} onChange={onInput} />
+              <SymbolPad lang={lang} inputRef={inputRef} value={text} onChange={onInput} keypad={keypad}
+                onSubmit={() => formRef.current?.requestSubmit()} submitDisabled={busy} submitLabel={t(lang, "exam.record")} />
               <div className="row" role="group" aria-labelledby="exam-conf" style={{ marginTop: "1rem" }}>
                 <span id="exam-conf" className="soft">{t(lang, "solve.confidence")}</span>
                 {CONFIDENCES.map((c) => (
