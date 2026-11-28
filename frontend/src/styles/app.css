@@ -184,3 +184,11 @@ details summary { cursor: pointer; color: var(--soft); min-height: 2.75rem; disp
 /* pilot exam: a recorded line has a neutral marker and a text badge (no right/wrong) */
 .node.rec { background: var(--line); }
 .badge.rec { background: rgba(197, 205, 238, .14); color: var(--soft); }
+
+/* phone keypad: full keyboard (digits + operations + check) */
+.symbols .wide2 { grid-column: span 2; }
+.symbols .wide3 { grid-column: span 3; }
+.symbols .wide5 { grid-column: span 5; font-family: var(--sans); font-size: 1rem; }
+.symbols .system { font-family: var(--sans); font-size: 0.9375rem; }
+.symbols .enter { background: var(--action); color: var(--on-action); font-family: var(--sans); font-size: 1rem; }
+.symbols .enter:disabled { opacity: .55; }

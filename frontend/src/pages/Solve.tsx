@@ -5,7 +5,7 @@ import {
 } from "../api";
 import { Formula } from "../components/Formula";
 import { Logo } from "../components/Logo";
-import { SymbolPad } from "../components/SymbolPad";
+import { SymbolPad, useKeypad } from "../components/SymbolPad";
 import { useFocusOnMount } from "../components/a11y";
 import { useFx, type PulseKind } from "../fx/FxProvider";
 import { t, type Lang } from "../i18n";
@@ -43,6 +43,7 @@ export function visibleThread(steps: StepView[]): StepView[] {
 }
 
 const NODE: Record<string, string> = { correct: "ok", solved: "solved", error: "err" };
+const pretty = (t: string) => t.replace(/-/g, "−");
 
 export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onNext, reportLabel }: Props) {
   const fx = useFx();
@@ -65,6 +66,8 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
   const [shake, setShake] = useState(false);
   const pendingPulse = useRef<{ id: number; kind: PulseKind } | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const keypad = useKeypad();
   const hintRef = useRef<HTMLElement>(null);
   const threadRef = useRef<HTMLOListElement>(null);
   const heading = useFocusOnMount<HTMLHeadingElement>(problem.id);
@@ -98,6 +101,8 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
   const last = thread[thread.length - 1];
   const fixing = last?.status === "error";
   const isTransfer = problem.kind === "transfer";
+  // the line a new step is compared with: the last accepted step, or the problem itself
+  const prevLine = [...thread].reverse().find((x) => x.status !== "error")?.text ?? problem.text;
 
   function fail(err: unknown) {
     setMessage(errorMessage(lang, err));
@@ -154,7 +159,7 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
   function describe(status: string, stepText: string, d?: Diagnosis): string {
     let s = `${t(lang, "solve.input")}: ${stepText} — ${t(lang, `status.${status}`)}.`;
     if (d && !d.unknown) s += ` ${t(lang, d.ambiguous ? "diag.several" : "diag.possible")} ${d.candidates.map((c) => c.name).join("; ")}.`;
-    if (d?.unknown) s += ` ${t(lang, "diag.unknown")}`;
+    if (d?.unknown) s += ` ${t(lang, "diag.unknown_step", { prev: pretty(prevLine), step: pretty(stepText) })}`;
     return s;
   }
 
@@ -255,7 +260,9 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
                 {s.status === "error" && isTransfer && <p className="diag">{t(lang, "diag.transfer_hidden")}</p>}
                 {s.status === "error" && d && (
                   <div className="diag">
-                    {d.unknown ? <p>{t(lang, "diag.unknown")}</p> : (
+                    {d.unknown ? (
+                      <p>{t(lang, "diag.unknown_step", { prev: pretty(i > 0 ? thread[i - 1].text : problem.text), step: pretty(s.text) })}</p>
+                    ) : (
                       <p>
                         {t(lang, d.ambiguous ? "diag.several" : "diag.possible")}{" "}
                         {d.candidates.map((c, k) => (
@@ -276,7 +283,7 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
           {!problem.solved && (
             <li className="step">
               <span className="node next" aria-hidden="true" />
-              <form onSubmit={check} noValidate>
+              <form onSubmit={check} noValidate ref={formRef}>
                 <div className="ask">
                   {fixing ? t(lang, "solve.ask_fix", { n: thread.length }) : t(lang, "solve.ask_next", { n: thread.length + 1 })}
                 </div>
@@ -284,10 +291,11 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
                 <div className={`row${shake ? " shake" : ""}`} onAnimationEnd={() => setShake(false)}>
                   <input id="step" ref={inputRef} className="field" type="text" value={text} maxLength={80}
                     onChange={(e) => onInput(e.target.value)} placeholder={t(lang, squares ? "ds.placeholder" : "solve.placeholder")}
-                    autoComplete="off" inputMode="text" spellCheck={false} aria-describedby="step-msg step-preview" />
+                    autoComplete="off" inputMode={keypad.inputMode} spellCheck={false} aria-describedby="step-msg step-preview" />
                   <button className="btn" type="submit" disabled={busy}>{t(lang, "solve.check")}</button>
                 </div>
-                <SymbolPad lang={lang} inputRef={inputRef} value={text} onChange={onInput} squares={squares} />
+                <SymbolPad lang={lang} inputRef={inputRef} value={text} onChange={onInput} squares={squares}
+                  keypad={keypad} onSubmit={() => formRef.current?.requestSubmit()} submitDisabled={busy} />
                 <div className="preview" id="step-preview">
                   {preview?.ok && preview.latex && (<><span className="small muted">{t(lang, "solve.preview")}</span> <Formula latex={preview.latex} /></>)}
                   {preview && !preview.ok && text.includes("=") && <span className="small error-text">{preview.message}</span>}
