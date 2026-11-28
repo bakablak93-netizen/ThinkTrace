@@ -181,3 +181,6 @@ details summary { cursor: pointer; color: var(--soft); min-height: 2.75rem; disp
 .demo-hint { font-size: 0.9375rem; line-height: 1.45; color: var(--fg); background: rgba(31, 44, 99, .92);
   border-radius: 0.75rem; padding: 0.625rem 0.75rem; }
 .demo-hint b { color: var(--ai-soft); font-weight: 700; }
+/* pilot exam: a recorded line has a neutral marker and a text badge (no right/wrong) */
+.node.rec { background: var(--line); }
+.badge.rec { background: rgba(197, 205, 238, .14); color: var(--soft); }

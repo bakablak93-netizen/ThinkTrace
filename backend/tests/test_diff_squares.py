@@ -223,3 +223,17 @@ def test_linear_default_is_unchanged(tmp_path):
     assert p["text"] == "2(x + 3) = 14" and p["topic"] == "linear"
     r = step(c, sid, p["id"], "2x+3=14")
     assert r["diagnosis"]["candidates"][0]["bug_id"] == "DIST_FIRST_ONLY"
+
+
+def test_pilot_sessions_stay_linear(tmp_path, monkeypatch):
+    """The pilot (pre/practice/post) is about linear equations only."""
+    from thinktrace.pilot import PRE_IDS
+    c = client(tmp_path)
+    sid = c.post("/api/sessions", json={"pilot": "class7b", "consent": True}).json()["session_id"]
+    for _ in PRE_IDS:
+        prob = c.post(f"/api/sessions/{sid}/pilot/next", json={}).json()["problem"]
+        c.post(f"/api/sessions/{sid}/problems/{prob['id']}/finish")
+    assert c.post(f"/api/sessions/{sid}/pilot/next", json={}).json()["phase"] == "practice"
+    r = c.post(f"/api/sessions/{sid}/problems", json={"topic": "diff_squares"})
+    assert r.status_code == 409 and r.json() == {"error": "pilot_linear_only"}
+    assert c.post(f"/api/sessions/{sid}/problems", json={"demo": True}).status_code == 200
