@@ -46,6 +46,8 @@ const NODE: Record<string, string> = { correct: "ok", solved: "solved", error: "
 
 export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onNext, reportLabel }: Props) {
   const fx = useFx();
+  const topic = problem.topic ?? "linear";
+  const squares = topic === "diff_squares";   // expression factoring, not an equation
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
@@ -76,9 +78,9 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
   // live preview (debounced)
   useEffect(() => {
     if (!text.trim()) { setPreview(null); return; }
-    const id = setTimeout(() => { api.parse(text, lang).then(setPreview).catch(() => setPreview(null)); }, 250);
+    const id = setTimeout(() => { api.parse(text, lang, topic).then(setPreview).catch(() => setPreview(null)); }, 250);
     return () => clearTimeout(id);
-  }, [text, lang]);
+  }, [text, lang, topic]);
 
   // FX for a checked step: pulse from its marker once it is rendered
   useEffect(() => {
@@ -204,7 +206,7 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
     <div className="stack">
       <section aria-labelledby="task-label">
         <h2 className="label" id="task-label" ref={heading} tabIndex={-1}>
-          {t(lang, "solve.task_label")}
+          {t(lang, squares ? "ds.task_label" : "solve.task_label")}
           {problem.level && <span className="soft"> · {t(lang, "solve.level", { level: problem.level })}</span>}
           {isTransfer && <span className="soft"> · {t(lang, "solve.transfer_badge")}</span>}
         </h2>
@@ -281,11 +283,11 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
                 <label htmlFor="step" className="sub">{t(lang, fixing ? "solve.sub_fix" : "solve.sub_next")}</label>
                 <div className={`row${shake ? " shake" : ""}`} onAnimationEnd={() => setShake(false)}>
                   <input id="step" ref={inputRef} className="field" type="text" value={text} maxLength={80}
-                    onChange={(e) => onInput(e.target.value)} placeholder={t(lang, "solve.placeholder")}
+                    onChange={(e) => onInput(e.target.value)} placeholder={t(lang, squares ? "ds.placeholder" : "solve.placeholder")}
                     autoComplete="off" inputMode="text" spellCheck={false} aria-describedby="step-msg step-preview" />
                   <button className="btn" type="submit" disabled={busy}>{t(lang, "solve.check")}</button>
                 </div>
-                <SymbolPad lang={lang} inputRef={inputRef} value={text} onChange={onInput} />
+                <SymbolPad lang={lang} inputRef={inputRef} value={text} onChange={onInput} squares={squares} />
                 <div className="preview" id="step-preview">
                   {preview?.ok && preview.latex && (<><span className="small muted">{t(lang, "solve.preview")}</span> <Formula latex={preview.latex} /></>)}
                   {preview && !preview.ok && text.includes("=") && <span className="small error-text">{preview.message}</span>}

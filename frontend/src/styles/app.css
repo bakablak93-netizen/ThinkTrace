@@ -160,6 +160,15 @@ details summary { cursor: pointer; color: var(--soft); min-height: 2.75rem; disp
   .node { forced-color-adjust: none; }
 }
 
+/* ---------- topic choice: cards are buttons on the surface colour, no borders ---------- */
+.topic-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr; gap: 1rem; }
+@media (min-width: 700px) { .topic-grid { grid-template-columns: 1fr 1fr; } }
+.topic-card { width: 100%; min-height: 9rem; text-align: left; border: 0; border-radius: var(--radius-card);
+  background: rgba(22, 32, 74, .86); color: var(--fg); padding: 1.375rem 1.5rem; display: flex; flex-direction: column;
+  gap: 0.625rem; cursor: pointer; transition: background .15s; backdrop-filter: blur(6px); }
+.topic-card:hover { background: rgba(31, 44, 99, .92); }
+.topic-example { font-size: 1.125rem; font-weight: 700; color: var(--action); }
+@media (forced-colors: active) { .topic-card { border: 2px solid ButtonText; } }
 /* ---------- login: card + static example (right on desktop, below on phones) ---------- */
 .login-layout { display: grid; grid-template-columns: 1fr; gap: 1.25rem; align-items: start; }
 @media (min-width: 900px) { .login-layout { grid-template-columns: 1fr 1fr; } }

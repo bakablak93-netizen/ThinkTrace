@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  api, errorMessage, type BankLevel, type FindErrorTask, type PilotNext, type ProblemView, type StartResult,
+  api, errorMessage, type BankLevel, type FindErrorTask, type PilotNext, type ProblemView, type StartResult, type Topic,
 } from "./api";
 import { Logo } from "./components/Logo";
 import { FontSizeControl } from "./components/a11y";
@@ -13,8 +13,9 @@ import { Login } from "./pages/Login";
 import { Report } from "./pages/Report";
 import { Solve } from "./pages/Solve";
 import { Start } from "./pages/Start";
+import { TopicChoice } from "./pages/TopicChoice";
 
-type Screen = "login" | "consent" | "start" | "solve" | "find_error" | "exam" | "report";
+type Screen = "login" | "consent" | "topic" | "start" | "solve" | "find_error" | "exam" | "report";
 
 export default function App() {
   const [lang, setLang] = useState<Lang>("ru");
@@ -27,6 +28,7 @@ export default function App() {
   const [notice, setNotice] = useState("");
   const [problem, setProblem] = useState<ProblemView | null>(null);
   const [findTask, setFindTask] = useState<FindErrorTask | null>(null);
+  const [topic, setTopic] = useState<Topic>("linear");   // stored in the session with each problem
   const [error, setError] = useState("");
 
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
@@ -55,12 +57,12 @@ export default function App() {
   const inPractice = pilot?.phase === "practice";
 
   const pick = (demo: boolean) => run(async () => {
-    setProblem(await api.newProblem(sid, demo));
+    setProblem(await api.newProblem(sid, demo, undefined, null, topic));
     setScreen("solve");
   });
   // problem bank: first problem of a level, or the next one after the current problem
   const pickLevel = (level: BankLevel, after?: string | null) => run(async () => {
-    setProblem(await api.newProblem(sid, false, level, after));
+    setProblem(await api.newProblem(sid, false, level, after, topic));
     setScreen("solve");
   });
   const deleteMyData = () => run(async () => {
@@ -124,9 +126,13 @@ export default function App() {
         )}
         {screen === "login" && (
           <Login lang={lang} notice={notice}
-            onDone={(id, tok) => { setSid(id); setToken(tok); setNotice(""); setScreen("start"); }} />
+            onDone={(id, tok) => { setSid(id); setToken(tok); setNotice(""); setScreen("topic"); }} />
         )}
-        {screen === "start" && <Start lang={lang} onPick={pick} onLevel={(lv) => pickLevel(lv)} onFindError={toFindError} />}
+        {screen === "topic" && <TopicChoice lang={lang} onChoose={(tp) => { setTopic(tp); setScreen("start"); }} />}
+        {screen === "start" && (
+          <Start lang={lang} topic={topic} onPick={pick} onLevel={(lv) => pickLevel(lv)} onFindError={toFindError}
+            onChangeTopic={pilot ? undefined : () => setScreen("topic")} />
+        )}
         {screen === "find_error" && findTask && (
           <FindError lang={lang} sid={sid} task={findTask} onTask={setFindTask}
             onNext={toFindError} onReport={toReport} reportLabel={pilot ? t(lang, "pilot.back_to_practice") : undefined} />

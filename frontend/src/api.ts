@@ -2,6 +2,7 @@ import { t, type Lang } from "./i18n";
 
 export type Confidence = "low" | "medium" | "high";
 export type BankLevel = "A" | "B" | "C";
+export type Topic = "linear" | "diff_squares";
 export type StepStatus = "correct" | "solved" | "error";
 
 export interface StepView {
@@ -22,6 +23,7 @@ export interface ProblemView {
   steps: StepView[];
   bank_id: string | null;   // problem bank id (null for generated problems)
   level: BankLevel | null;
+  topic?: Topic;
   phase?: PilotPhase | null;   // pilot: pre | practice | post
   finished?: boolean;          // pilot exam problems
 }
@@ -198,11 +200,12 @@ export const api = {
     call<StartResult>("POST", "/sessions", { pilot: cohort, consent: true, lang }),
   pilotNext: (sid: string, post = false) => call<PilotNext>("POST", `/sessions/${sid}/pilot/next`, { post }),
   finishExam: (sid: string, pid: string) => call<{ finished: boolean }>("POST", `/sessions/${sid}/problems/${pid}/finish`),
-  newProblem: (sid: string, demo: boolean, level?: BankLevel, after?: string | null) =>
+  newProblem: (sid: string, demo: boolean, level?: BankLevel, after?: string | null, topic: Topic = "linear") =>
     call<ProblemView>("POST", `/sessions/${sid}/problems`,
-      { demo, ...(level ? { level } : {}), ...(after ? { after } : {}) }),
+      { demo, topic, ...(level ? { level } : {}), ...(after ? { after } : {}) }),
   transfer: (sid: string) => call<ProblemView>("POST", `/sessions/${sid}/transfer`),
-  parse: (text: string, lang: Lang) => call<ParseResult>("POST", `/parse?lang=${lang}`, { text }),
+  parse: (text: string, lang: Lang, topic: Topic = "linear") =>
+    call<ParseResult>("POST", `/parse?lang=${lang}&topic=${topic}`, { text }),
   step: (sid: string, pid: string, text: string, confidence: Confidence, lang: Lang) =>
     call<StepResult>("POST", `/sessions/${sid}/problems/${pid}/steps?lang=${lang}`, { text, confidence }),
   hint: (sid: string, pid: string, lang: Lang) =>

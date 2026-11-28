@@ -54,6 +54,14 @@ class Div(Node):
 
 
 @dataclass(frozen=True)
+class Pow(Node):
+    """base ** exp with a small integer exponent (topic "difference of squares" only;
+    the linear-equation parser never produces it)."""
+    base: Node
+    exp: int
+
+
+@dataclass(frozen=True)
 class Equation:
     lhs: Node
     rhs: Node
@@ -99,6 +107,8 @@ def to_sympy(node: Node) -> sympy.Expr:
         return sympy.Mul(*[to_sympy(f) for f in node.factors])
     if isinstance(node, Div):
         return to_sympy(node.num) / to_sympy(node.den)
+    if isinstance(node, Pow):
+        return to_sympy(node.base) ** node.exp
     raise TypeError(node)
 
 
@@ -183,6 +193,11 @@ def to_text(node: Node) -> str:
         if not isinstance(node.den, (Num, Var)):
             b = f"({b})"
         return f"{a}/{b}"
+    if isinstance(node, Pow):
+        base = to_text(node.base)
+        if not isinstance(node.base, (Num, Var)) or (isinstance(node.base, Num) and node.base.value.denominator != 1):
+            base = f"({base})"
+        return base + ({2: "²", 3: "³"}.get(node.exp) or f"^{node.exp}")
     raise TypeError(node)
 
 
@@ -219,6 +234,11 @@ def to_latex(node: Node) -> str:
         return "".join(parts)
     if isinstance(node, Div):
         return rf"\frac{{{to_latex(node.num)}}}{{{to_latex(node.den)}}}"
+    if isinstance(node, Pow):
+        base = to_latex(node.base)
+        if not isinstance(node.base, (Num, Var)):
+            base = rf"\left({base}\right)"
+        return f"{base}^{{{node.exp}}}"
     raise TypeError(node)
 
 

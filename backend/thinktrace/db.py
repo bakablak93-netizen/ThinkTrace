@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     created_at REAL NOT NULL,
     finished_at REAL,
     token_hash TEXT,               -- sha256 of the deletion token; the token itself is not stored
+    topic TEXT,                    -- last chosen learning topic: linear | diff_squares
     cohort TEXT,                   -- pilot cohort code (/?pilot=CODE), NULL outside the pilot
     consent_at REAL                -- pilot: when consent was given (nothing else is stored)
 );
@@ -62,6 +63,8 @@ def init(path: str) -> None:
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(sessions)")}
         if "token_hash" not in cols:  # databases created before the delete feature
             conn.execute("ALTER TABLE sessions ADD COLUMN token_hash TEXT")
+        if "topic" not in cols:       # databases created before the topic choice
+            conn.execute("ALTER TABLE sessions ADD COLUMN topic TEXT")
         for col in ("cohort TEXT", "consent_at REAL"):  # before the pilot mode
             if col.split()[0] not in cols:
                 conn.execute(f"ALTER TABLE sessions ADD COLUMN {col}")
