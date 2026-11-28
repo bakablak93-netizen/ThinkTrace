@@ -43,12 +43,16 @@ export function visibleThread(steps: StepView[]): StepView[] {
 }
 
 const NODE: Record<string, string> = { correct: "ok", solved: "solved", error: "err" };
-const pretty = (t: string) => t.replace(/-/g, "−");
+const SUP: Record<string, string> = { "0": "⁰", "1": "¹", "2": "²", "3": "³", "4": "⁴", "5": "⁵", "6": "⁶", "7": "⁷", "8": "⁸", "9": "⁹", "-": "⁻" };
+/** display only: x^-2 -> x⁻², x^(12) -> x¹², minus sign -> − (stored text is unchanged) */
+const supPow = (t: string) => t.replace(/\^\(?(-?\d+)\)?/g, (_, e: string) => [...e].map((c) => SUP[c]).join(""));
+const pretty = (t: string) => supPow(t).replace(/-/g, "−");
 
 export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onNext, reportLabel }: Props) {
   const fx = useFx();
   const topic = problem.topic ?? "linear";
-  const squares = topic === "diff_squares";   // expression factoring, not an equation
+  const squares = topic !== "linear";   // expression topic (factoring / exponents), not an equation
+  const px = topic === "exponents" ? "ex" : "ds";
   const [text, setText] = useState("");
   const [preview, setPreview] = useState<ParseResult | null>(null);
   const [confidence, setConfidence] = useState<Confidence | null>(null);
@@ -211,11 +215,11 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
     <div className="stack">
       <section aria-labelledby="task-label">
         <h2 className="label" id="task-label" ref={heading} tabIndex={-1}>
-          {t(lang, squares ? "ds.task_label" : "solve.task_label")}
+          {t(lang, squares ? `${px}.task_label` : "solve.task_label")}
           {problem.level && <span className="soft"> · {t(lang, "solve.level", { level: problem.level })}</span>}
           {isTransfer && <span className="soft"> · {t(lang, "solve.transfer_badge")}</span>}
         </h2>
-        <p className="task">{problem.text.replace(/-/g, "−")}</p>
+        <p className="task">{pretty(problem.text)}</p>
       </section>
 
       {/* polite live region stays mounted; the card inside re-mounts on every hint (slide-in) */}
@@ -228,7 +232,7 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
               <div className="k">
                 {t(lang, hintIsLlm ? "hint.k_llm" : "hint.k_template", { n: hint.level, total: MAX_HINT_LEVEL })}
               </div>
-              <p>{hint.text}</p>
+              <p>{supPow(hint.text)}</p>
               <div className="row">
                 {problem.hints_enabled && !problem.solved && (
                   <button className="chip" type="button" onClick={askHint} disabled={busy || hint.level >= MAX_HINT_LEVEL}>
@@ -290,7 +294,7 @@ export function Solve({ lang, sid, problem, onProblem, onTransfer, onReport, onN
                 <label htmlFor="step" className="sub">{t(lang, fixing ? "solve.sub_fix" : "solve.sub_next")}</label>
                 <div className={`row${shake ? " shake" : ""}`} onAnimationEnd={() => setShake(false)}>
                   <input id="step" ref={inputRef} className="field" type="text" value={text} maxLength={80}
-                    onChange={(e) => onInput(e.target.value)} placeholder={t(lang, squares ? "ds.placeholder" : "solve.placeholder")}
+                    onChange={(e) => onInput(e.target.value)} placeholder={t(lang, squares ? `${px}.placeholder` : "solve.placeholder")}
                     autoComplete="off" inputMode={keypad.inputMode} spellCheck={false} aria-describedby="step-msg step-preview" />
                   <button className="btn" type="submit" disabled={busy}>{t(lang, "solve.check")}</button>
                 </div>
